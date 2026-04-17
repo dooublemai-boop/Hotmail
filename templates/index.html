@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hotmail 账号管理</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .drop-zone {
+            border: 2px dashed #94a3b8;
+            transition: all 0.2s ease;
+        }
+
+        .drop-zone.over {
+            border-color: #2563eb;
+            background: #eff6ff;
+            box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1);
+        }
+
+        .mail-scroll::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        .mail-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.45);
+            border-radius: 999px;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-slate-100 p-4 text-slate-800 md:p-8">
+    <div class="mx-auto max-w-6xl rounded-3xl bg-white p-6 shadow-xl md:p-8">
+        <div class="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div>
+                <h1 class="text-2xl font-bold md:text-3xl">账号管理</h1>
+                <p class="mt-2 text-sm text-slate-500">支持拖拽或选择 TXT 文件，自动识别账号、密码和密钥。</p>
+            </div>
+
+            <div class="flex items-center gap-3">
+                <span id="count" class="rounded-full bg-blue-100 px-3 py-1 text-sm font-medium text-blue-700">0 条账号</span>
+                <button
+                    type="button"
+                    onclick="document.getElementById('fileInput').click()"
+                    class="rounded-xl bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-700"
+                >
+                    导入文本文件
+                </button>
+                <input
+                    type="file"
+                    id="fileInput"
+                    class="hidden"
+                    accept=".txt,.csv,.log,text/plain"
+                    onchange="handleFile(this.files[0])"
+                >
+            </div>
+        </div>
+
+        <button
+            type="button"
+            id="dropZone"
+            class="drop-zone mb-6 flex w-full flex-col items-center justify-center rounded-2xl bg-slate-50 px-6 py-10 text-center text-slate-500"
+        >
+            <span class="text-lg font-semibold text-slate-700">拖拽 TXT 文件到这里</span>
+            <span class="mt-2 text-sm">也可以点击这里选择文件</span>
+            <span class="mt-4 text-xs text-slate-400">
+                支持格式示例：邮箱----密码----密钥 / 邮箱:密码:密钥 / 邮箱 密码 密钥
+            </span>
+        </button>
+
+        <div id="feedback" class="mb-6 hidden rounded-2xl px-4 py-3 text-sm"></div>
+
+        <div class="mb-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+            <div class="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                <div class="mb-3 flex items-center justify-between">
+                    <h2 class="text-sm font-semibold text-slate-700">手动粘贴文本</h2>
+                    <button
+                        type="button"
+                        onclick="importFromTextarea()"
+                        class="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-blue-500"
+                    >
+                        粘贴后导入
+                    </button>
+                </div>
+                <textarea
+                    id="bulkInput"
+                    rows="6"
+                    placeholder="支持多行粘贴，例如：&#10;demo@example.com----password----appkey&#10;demo2@example.com:password:key"
+                    class="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-700 outline-none transition focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
+                ></textarea>
+            </div>
+
+            <div class="rounded-2xl border border-slate-200 bg-white p-4">
+                <h2 class="mb-3 text-sm font-semibold text-slate-700">导入结果</h2>
+                <div id="importSummary" class="space-y-2 text-sm text-slate-500">
+                    <p>还没有导入记录。</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="overflow-hidden rounded-2xl border border-slate-200">
+            <table class="w-full border-collapse text-left text-sm">
+                <thead class="bg-slate-50 text-slate-500">
+                    <tr>
+                        <th class="px-4 py-3">序号</th>
+                        <th class="px-4 py-3">邮箱地址</th>
+                        <th class="px-4 py-3">密码</th>
+                        <th class="px-4 py-3">密钥</th>
+                        <th class="px-4 py-3">类型</th>
+                        <th class="px-4 py-3">状态</th>
+                        <th class="px-4 py-3">操作</th>
+                    </tr>
+                </thead>
+                <tbody id="accountTable" class="divide-y divide-slate-100 bg-white"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="mailModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
+        <div class="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+                <div>
+                    <div class="flex items-center gap-3">
+                        <div class="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+                            <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.8">
+                                <rect x="3.5" y="5" width="17" height="14" rx="2.5"></rect>
+                                <path d="M5 7l7 5 7-5"></path>
+                            </svg>
+                        </div>
+                        <div>
+                            <h3 id="mailModalTitle" class="text-xl font-semibold text-slate-900">邮件预览</h3>
+                            <p id="mailModalSubtitle" class="text-sm text-slate-500">正在加载邮件...</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-3">
+                    <button
+                        type="button"
+                        id="mailRefreshButton"
+                        onclick="refreshMailViewer()"
+                        class="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition hover:border-blue-300 hover:text-blue-600"
+                    >
+                        <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <path d="M20 12a8 8 0 1 1-2.34-5.66"></path>
+                            <path d="M20 4v6h-6"></path>
+                        </svg>
+                        刷新
+                    </button>
+                    <button
+                        type="button"
+                        onclick="closeMailViewer()"
+                        class="flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                        aria-label="关闭"
+                    >
+                        <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <path d="M6 6l12 12"></path>
+                            <path d="M18 6l-12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <div id="mailModalBody" class="flex min-h-0 flex-1 flex-col bg-slate-50"></div>
+        </div>
+    </div>
+
+    <script>
+        let accounts = [];
+        let importMode = 'server';
+        let currentMailIndex = null;
+        let currentMailData = null;
+        let currentMailMessageIndex = 0;
+        let currentMailViewMode = 'html';
+
+        const emailPattern = /[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/;
+        const labelPattern = /(账号|邮箱|email|mail|密码|pass(?:word)?|密钥|秘钥|key|token)\s*[=:：]\s*/gi;
+        const separatorPattern = /\s*(?:\|\|\||\|\||\||----|---|--|,|，|;|；|:|：|\t)\s*/;
+
+        function setFeedback(message, type = 'info') {
+            const feedback = document.getElementById('feedback');
+            const styles = {
+                info: 'bg-slate-100 text-slate-700',
+                success: 'bg-emerald-100 text-emerald-700',
+                warning: 'bg-amber-100 text-amber-700',
+                error: 'bg-rose-100 text-rose-700'
+            };
+
+            feedback.className = `mb-6 rounded-2xl px-4 py-3 text-sm ${styles[type] || styles.info}`;
+            feedback.textContent = message;
+            feedback.classList.remove('hidden');
+        }
+
+        function escapeHtml(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function renderImportSummary(skipped = [], duplicates = []) {
+            const summary = document.getElementById('importSummary');
+            const totalIgnored = skipped.length + duplicates.length;
+
+            if (!totalIgnored) {
+                summary.innerHTML = `
+                    <p class="text-emerald-600">本次导入未发现重复或无法识别的行。</p>
+                `;
+                return;
+            }
+
+            const skippedHtml = skipped.length
+                ? `
+                    <div>
+                        <p class="font-medium text-amber-700">未识别行 ${skipped.length} 条</p>
+                        <div class="mt-2 max-h-28 overflow-auto rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
+                            ${skipped.slice(0, 6).map((item) => `<p>第 ${item.line} 行：${escapeHtml(item.content)}</p>`).join('')}
+                        </div>
+                    </div>
+                `
+                : '';
+
+            const duplicateHtml = duplicates.length
+                ? `
+                    <div>
+                        <p class="font-medium text-blue-700">重复行 ${duplicates.length} 条</p>
+                        <div class="mt-2 max-h-28 overflow-auto rounded-lg bg-blue-50 p-2 text-xs text-blue-700">
+                            ${duplicates.slice(0, 6).map((item) => `<p>第 ${item.line} 行：${escapeHtml(item.content)}</p>`).join('')}
+                        </div>
+                    </div>
+                `
+                : '';
+
+            summary.innerHTML = `${skippedHtml}${duplicateHtml}`;
+        }
+
+        function maskValue(value) {
+            if (!value) {
+                return '-';
+            }
+
+            if (value.length <= 4) {
+                return `${value[0] || ''}***`;
+            }
+
+            return `${value.slice(0, 2)}***${value.slice(-2)}`;
+        }
+
+        function normalizeAccount(account) {
+            return {
+                ...account,
+                status: account.status || '待检测',
+                type: account.type || 'Graph/IMAP'
+            };
+        }
+
+        function buildSignature(account) {
+            return [
+                (account.email || '').trim().toLowerCase(),
+                (account.password || '').trim(),
+                (account.key || '').trim()
+            ].join('||');
+        }
+
+        function parseLocalLine(line) {
+            const trimmed = String(line || '').trim().replace(/^\uFEFF/, '');
+            if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) {
+                return null;
+            }
+
+            const cleaned = trimmed.replace(labelPattern, '');
+            const emailMatch = cleaned.match(emailPattern);
+            if (!emailMatch) {
+                return null;
+            }
+
+            const email = emailMatch[0].trim();
+            let remainder = cleaned.replace(email, ' ');
+            remainder = remainder.replaceAll('->', '|').replaceAll('=>', '|');
+
+            let parts = remainder
+                .split(separatorPattern)
+                .map((part) => part.trim().replace(/^["']|["']$/g, ''))
+                .filter(Boolean);
+
+            if (parts.length <= 1) {
+                parts = remainder
+                    .split(/\s+/)
+                    .map((part) => part.trim().replace(/^["']|["']$/g, ''))
+                    .filter(Boolean);
+            }
+
+            if (!parts.length) {
+                return null;
+            }
+
+            const password = parts[0];
+            const key = parts[1] || password;
+
+            return normalizeAccount({
+                email,
+                password,
+                key
+            });
+        }
+
+        function parseLocalContent(content) {
+            const lines = String(content || '').split(/\r?\n/);
+            const data = [];
+            const skipped = [];
+            const duplicates = [];
+            const seen = new Set();
+
+            lines.forEach((line, index) => {
+                const strippedLine = line.trim();
+                if (!strippedLine || strippedLine.startsWith('#') || strippedLine.startsWith('//')) {
+                    return;
+                }
+
+                const account = parseLocalLine(line);
+                if (!account) {
+                    skipped.push({ line: index + 1, content: strippedLine.slice(0, 120) });
+                    return;
+                }
+
+                const signature = buildSignature(account);
+                if (seen.has(signature)) {
+                    duplicates.push({ line: index + 1, content: strippedLine.slice(0, 120) });
+                    return;
+                }
+
+                seen.add(signature);
+                data.push(account);
+            });
+
+            return {
+                status: 'success',
+                count: data.length,
+                skipped,
+                duplicates,
+                data,
+                message: data.length ? '导入完成' : '没有识别到有效账号'
+            };
+        }
+
+        async function readFileContent(file) {
+            const buffer = await file.arrayBuffer();
+            const decoders = [
+                () => new TextDecoder('utf-8', { fatal: true }).decode(buffer),
+                () => new TextDecoder('gb18030', { fatal: true }).decode(buffer),
+                () => new TextDecoder('gbk', { fatal: true }).decode(buffer),
+                () => new TextDecoder('utf-16le', { fatal: true }).decode(buffer),
+                () => new TextDecoder('utf-16be', { fatal: true }).decode(buffer)
+            ];
+
+            for (const decode of decoders) {
+                try {
+                    return decode().replace(/^\uFEFF/, '');
+                } catch (error) {
+                    // 继续尝试下一种编码
+                }
+            }
+
+            return new TextDecoder().decode(buffer).replace(/^\uFEFF/, '');
+        }
+
+        async function parseLocally({ content = '', file = null } = {}) {
+            let rawContent = content;
+            if (!rawContent && file) {
+                rawContent = await readFileContent(file);
+            }
+
+            return parseLocalContent(rawContent);
+        }
+
+        function applyImportResult(data, sourceLabel = '本地解析') {
+            accounts = (data.data || []).map(normalizeAccount);
+            renderTable();
+            renderImportSummary(data.skipped || [], data.duplicates || []);
+
+            if (data.count > 0) {
+                const skippedCount = (data.skipped || []).length;
+                const duplicateCount = (data.duplicates || []).length;
+                const skippedText = skippedCount ? `，忽略 ${skippedCount} 行无法识别的内容` : '';
+                const duplicateText = duplicateCount ? `，去重 ${duplicateCount} 行重复账号` : '';
+                setFeedback(`${sourceLabel}成功，共识别 ${data.count} 条账号${skippedText}${duplicateText}。`, 'success');
+            } else {
+                setFeedback(`${sourceLabel}已完成，但没有识别到有效账号。请检查文本格式。`, 'warning');
+            }
+        }
+
+        function getStatusClass(status) {
+            if (status === '需 OAuth') {
+                return 'bg-violet-100 text-violet-700';
+            }
+
+            if (status === '读取成功') {
+                return 'bg-emerald-100 text-emerald-700';
+            }
+
+            if (status === '读取失败') {
+                return 'bg-rose-100 text-rose-700';
+            }
+
+            if (status === '邮箱为空') {
+                return 'bg-slate-100 text-slate-600';
+            }
+
+            return 'bg-amber-100 text-amber-700';
+        }
+
+        function getMailActionIcon() {
+            return `
+                <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <rect x="3.5" y="5" width="17" height="14" rx="2.5"></rect>
+                    <path d="M5 7l7 5 7-5"></path>
+                </svg>
+            `;
+        }
+
+        function renderTable() {
+            const tableBody = document.getElementById('accountTable');
+            document.getElementById('count').innerText = `${accounts.length} 条账号`;
+
+            if (!accounts.length) {
+                tableBody.innerHTML = `
+                    <tr>
+                        <td colspan="7" class="px-4 py-10 text-center text-slate-400">
+                            暂无账号数据，请拖拽或选择一个文本文件导入。
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            const html = accounts.map((account, index) => `
+                <tr class="hover:bg-slate-50">
+                    <td class="px-4 py-4">${index + 1}</td>
+                    <td class="px-4 py-4 font-medium text-slate-700">${account.email}</td>
+                    <td class="px-4 py-4 text-xs text-slate-500">${maskValue(account.password)}</td>
+                    <td class="px-4 py-4 text-xs text-slate-500">${maskValue(account.key)}</td>
+                    <td class="px-4 py-4">
+                        <span class="rounded-full bg-blue-100 px-2 py-1 text-xs font-medium text-blue-700">${account.type}</span>
+                    </td>
+                    <td class="px-4 py-4">
+                        <span class="rounded-full px-2 py-1 text-xs font-medium ${getStatusClass(account.status)}">${account.status}</span>
+                    </td>
+                    <td class="px-4 py-4">
+                        <div class="flex items-center gap-2">
+                            <button
+                                type="button"
+                                title="查看邮件"
+                                onclick="fetchMail(${index})"
+                                class="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600"
+                            >
+                                ${getMailActionIcon()}
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            `).join('');
+
+            tableBody.innerHTML = html;
+        }
+
+        async function uploadData({ content = '', file = null, fileName = '未知文件' } = {}) {
+            try {
+                setFeedback(`正在导入 ${fileName} ...`, 'info');
+
+                let data;
+                let sourceLabel = '服务器解析';
+
+                const canUseServer = window.location.protocol !== 'file:';
+                if (canUseServer) {
+                    const formData = new FormData();
+                    if (content) {
+                        formData.append('content', content);
+                    }
+                    if (file) {
+                        formData.append('file', file, file.name);
+                    }
+
+                    try {
+                        const response = await fetch('/import', {
+                            method: 'POST',
+                            body: formData
+                        });
+
+                        if (!response.ok) {
+                            throw new Error(`HTTP ${response.status}`);
+                        }
+
+                        data = await response.json();
+                        if (data.status !== 'success') {
+                            throw new Error(data.message || '导入失败');
+                        }
+
+                        importMode = 'server';
+                    } catch (error) {
+                        console.warn('server import failed, fallback to local parser:', error);
+                        data = await parseLocally({ content, file });
+                        sourceLabel = '本地离线解析';
+                        importMode = 'local';
+                    }
+                } else {
+                    data = await parseLocally({ content, file });
+                    sourceLabel = '本地离线解析';
+                    importMode = 'local';
+                }
+
+                applyImportResult(data, sourceLabel);
+            } catch (error) {
+                setFeedback(`导入失败：${error.message}`, 'error');
+                console.error(error);
+            }
+        }
+
+        function openMailViewer() {
+            const modal = document.getElementById('mailModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.body.classList.add('overflow-hidden');
+        }
+
+        function closeMailViewer() {
+            const modal = document.getElementById('mailModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            document.body.classList.remove('overflow-hidden');
+        }
+
+        function setMailModalLoading(emailValue) {
+            document.getElementById('mailModalTitle').textContent = emailValue || '邮件预览';
+            document.getElementById('mailModalSubtitle').textContent = '正在读取邮件，请稍候...';
+            document.getElementById('mailModalBody').innerHTML = `
+                <div class="flex flex-1 items-center justify-center">
+                    <div class="flex flex-col items-center gap-4 text-slate-500">
+                        <div class="h-10 w-10 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600"></div>
+                        <p class="text-sm">正在连接邮箱并加载最近邮件...</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderMailErrorPanel(data) {
+            const isAuthBlocked = data?.code === 'auth_blocked';
+            document.getElementById('mailModalSubtitle').textContent = isAuthBlocked ? '当前账号需要改用 OAuth 登录' : '读取邮件失败';
+            document.getElementById('mailModalBody').innerHTML = `
+                <div class="flex flex-1 items-center justify-center p-6">
+                    <div class="w-full max-w-2xl rounded-3xl border border-rose-200 bg-white p-6 shadow-sm">
+                        <div class="mb-4 flex items-start gap-3">
+                            <div class="mt-0.5 flex h-10 w-10 items-center justify-center rounded-2xl bg-rose-100 text-rose-600">
+                                <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.8">
+                                    <path d="M12 9v4"></path>
+                                    <path d="M12 17h.01"></path>
+                                    <path d="M10.29 3.86l-7.47 12.94A2 2 0 0 0 4.53 20h14.94a2 2 0 0 0 1.71-3.2L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                                </svg>
+                            </div>
+                            <div>
+                                <h4 class="text-lg font-semibold text-slate-900">${isAuthBlocked ? 'Microsoft 已阻止当前读取方式' : '读取邮件失败'}</h4>
+                                <p class="mt-2 text-sm leading-6 text-slate-600">${escapeHtml(data?.message || '暂时无法读取这个邮箱。')}</p>
+                            </div>
+                        </div>
+                        <div class="rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
+                            ${isAuthBlocked
+                                ? `
+                                    <p>当前程序是通过 IMAP Basic 登录读取邮件，但 Hotmail / Outlook.com 很多账号已经不再允许这种登录方式。</p>
+                                    <p class="mt-3">如果你要彻底支持这类账号，下一步需要把读取邮件改成 Microsoft OAuth 登录流程，而不是继续用邮箱密码/密钥直连。</p>
+                                `
+                                : `
+                                    <p>系统已拿到邮箱账号，但本次请求没有成功返回邮件内容。你可以稍后点击右上角“刷新”重试。</p>
+                                `
+                            }
+                        </div>
+                        ${data?.details ? `
+                            <details class="mt-4 rounded-2xl bg-slate-950 p-4 text-xs text-slate-200">
+                                <summary class="cursor-pointer text-slate-100">查看技术详情</summary>
+                                <pre class="mail-scroll mt-3 max-h-48 overflow-auto whitespace-pre-wrap break-all">${escapeHtml(data.details)}</pre>
+                            </details>
+                        ` : ''}
+                    </div>
+                </div>
+            `;
+        }
+
+        function selectMailMessage(index) {
+            currentMailMessageIndex = index;
+            renderMailViewer();
+        }
+
+        function setMailViewMode(mode) {
+            currentMailViewMode = mode;
+            renderMailViewer();
+        }
+
+        function renderMailViewer() {
+            if (!currentMailData) {
+                return;
+            }
+
+            const messages = currentMailData.messages || [];
+            const activeMessage = messages[currentMailMessageIndex] || messages[0];
+
+            document.getElementById('mailModalTitle').textContent = currentMailData.email || '邮件预览';
+            document.getElementById('mailModalSubtitle').textContent = `${currentMailData.type || 'IMAP'} · 共 ${messages.length} 封邮件`;
+
+            if (!messages.length) {
+                document.getElementById('mailModalBody').innerHTML = `
+                    <div class="flex flex-1 items-center justify-center">
+                        <div class="rounded-3xl border border-slate-200 bg-white px-8 py-10 text-center text-slate-500 shadow-sm">
+                            当前邮箱没有读取到任何邮件。
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+
+            const listHtml = messages.map((message, index) => `
+                <button
+                    type="button"
+                    onclick="selectMailMessage(${index})"
+                    class="w-full border-b border-slate-100 px-4 py-3 text-left transition ${index === currentMailMessageIndex ? 'bg-blue-50 border-l-4 border-l-blue-600 pl-3' : 'hover:bg-slate-50'}"
+                >
+                    <div class="mb-1 flex items-center justify-between gap-3">
+                        <div class="flex min-w-0 items-center gap-2">
+                            <span class="h-2.5 w-2.5 rounded-full ${index === currentMailMessageIndex ? 'bg-blue-600' : 'bg-slate-300'}"></span>
+                            <span class="truncate text-sm font-semibold text-slate-900">${escapeHtml(message.from)}</span>
+                        </div>
+                        <span class="shrink-0 text-xs text-slate-400">${escapeHtml(message.date)}</span>
+                    </div>
+                    <p class="truncate text-base font-semibold text-slate-800">${escapeHtml(message.subject)}</p>
+                    <p class="mt-1 line-clamp-2 text-sm leading-5 text-slate-500">${escapeHtml(message.snippet)}</p>
+                </button>
+            `).join('');
+
+            const htmlActiveClass = currentMailViewMode === 'html'
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'bg-white text-slate-600 border-slate-200';
+            const textActiveClass = currentMailViewMode === 'plain'
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'bg-white text-slate-600 border-slate-200';
+
+            const previewHtml = currentMailViewMode === 'plain'
+                ? `
+                    <div class="mail-scroll h-full overflow-auto rounded-2xl border border-slate-200 bg-white p-5">
+                        <pre class="whitespace-pre-wrap break-words text-sm leading-7 text-slate-700">${escapeHtml(activeMessage.plain || activeMessage.snippet || '(无纯文本内容)')}</pre>
+                    </div>
+                `
+                : `
+                    <iframe
+                        id="mailHtmlFrame"
+                        title="邮件 HTML 预览"
+                        class="h-full w-full rounded-2xl border border-slate-200 bg-white"
+                        sandbox=""
+                    ></iframe>
+                `;
+
+            document.getElementById('mailModalBody').innerHTML = `
+                <div class="grid min-h-0 flex-1 md:grid-cols-[320px_minmax(0,1fr)]">
+                    <div class="mail-scroll overflow-auto border-r border-slate-200 bg-white">
+                        ${listHtml}
+                    </div>
+                    <div class="flex min-h-0 flex-col">
+                        <div class="border-b border-slate-200 bg-white px-6 py-5">
+                            <div class="mb-4 flex items-start justify-between gap-4">
+                                <div class="min-w-0">
+                                    <h4 class="text-3xl font-semibold tracking-tight text-slate-900">${escapeHtml(activeMessage.subject)}</h4>
+                                </div>
+                                <span class="shrink-0 text-sm text-slate-500">${escapeHtml(activeMessage.date)}</span>
+                            </div>
+
+                            <div class="mb-4 flex items-center justify-between gap-4">
+                                <div class="flex min-w-0 items-center gap-3">
+                                    <div class="flex h-11 w-11 items-center justify-center rounded-full bg-blue-50 text-blue-600">
+                                        <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.8">
+                                            <path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4z"></path>
+                                            <path d="M4 20a8 8 0 0 1 16 0"></path>
+                                        </svg>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="truncate font-medium text-slate-900">${escapeHtml(activeMessage.from)}</p>
+                                        <p class="truncate text-sm text-slate-500">收件人：${escapeHtml(activeMessage.to || currentMailData.email || '-')}</p>
+                                    </div>
+                                </div>
+                                <div class="flex shrink-0 items-center gap-2 rounded-full bg-slate-100 p-1">
+                                    <button type="button" onclick="setMailViewMode('html')" class="rounded-full border px-3 py-1 text-sm font-medium transition ${htmlActiveClass}">HTML</button>
+                                    <button type="button" onclick="setMailViewMode('plain')" class="rounded-full border px-3 py-1 text-sm font-medium transition ${textActiveClass}">纯文本</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="min-h-0 flex-1 bg-slate-50 p-5">
+                            ${previewHtml}
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            if (currentMailViewMode === 'html') {
+                const iframe = document.getElementById('mailHtmlFrame');
+                if (iframe) {
+                    iframe.srcdoc = activeMessage.html || `<pre style="white-space:pre-wrap;font:14px/1.7 sans-serif;color:#334155">${escapeHtml(activeMessage.plain || activeMessage.snippet || '(无 HTML 内容)')}</pre>`;
+                }
+            }
+        }
+
+        async function refreshMailViewer() {
+            if (currentMailIndex !== null) {
+                await fetchMail(currentMailIndex, true);
+            }
+        }
+
+        async function handleFile(file) {
+            if (!file) {
+                return;
+            }
+
+            const lowerName = file.name.toLowerCase();
+            if (!lowerName.endsWith('.txt') && !lowerName.endsWith('.csv') && !lowerName.endsWith('.log')) {
+                setFeedback('目前仅支持 .txt、.csv、.log 文本文件。', 'warning');
+                return;
+            }
+
+            try {
+                await uploadData({ file, fileName: file.name });
+            } catch (error) {
+                setFeedback(`读取文件失败：${error.message}`, 'error');
+                console.error(error);
+            } finally {
+                document.getElementById('fileInput').value = '';
+            }
+        }
+
+        async function importFromTextarea() {
+            const textarea = document.getElementById('bulkInput');
+            const content = textarea.value.trim();
+            if (!content) {
+                setFeedback('请先粘贴账号文本，再执行导入。', 'warning');
+                return;
+            }
+
+            await uploadData({ content, fileName: '手动粘贴内容' });
+            textarea.value = '';
+        }
+
+        async function fetchMail(index, keepModalOpen = false) {
+            if (window.location.protocol === 'file:' || importMode === 'local') {
+                setFeedback('当前是离线识别模式，导入可以正常使用；读取邮箱功能请双击 `start_hotmail.bat` 后再操作。', 'warning');
+                return;
+            }
+
+            try {
+                currentMailIndex = index;
+                currentMailData = null;
+                currentMailMessageIndex = 0;
+                currentMailViewMode = 'html';
+
+                openMailViewer();
+                setMailModalLoading(accounts[index]?.email || '邮件预览');
+                if (!keepModalOpen) {
+                    setFeedback('正在读取邮件，请稍候...', 'info');
+                }
+
+                const response = await fetch('/fetch_mail', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ index })
+                });
+
+                const data = await response.json();
+                if (!response.ok) {
+                    throw new Error(data.message || '读取失败');
+                }
+
+                if (data.status === 'error') {
+                    accounts[index].status = data.code === 'auth_blocked' ? '需 OAuth' : '读取失败';
+                    renderTable();
+                    renderMailErrorPanel(data);
+                    setFeedback(data.message || '读取失败', 'error');
+                    return;
+                }
+
+                if (data.status === 'empty') {
+                    accounts[index].status = '邮箱为空';
+                    renderTable();
+                    currentMailData = data;
+                    renderMailViewer();
+                    setFeedback('该账号没有找到邮件。', 'warning');
+                    return;
+                }
+
+                accounts[index].status = '读取成功';
+                renderTable();
+                currentMailData = data;
+                currentMailMessageIndex = 0;
+                renderMailViewer();
+                setFeedback(`已读取 ${data.email} 的 ${data.count} 封最近邮件。`, 'success');
+            } catch (error) {
+                if (accounts[index]) {
+                    accounts[index].status = '读取失败';
+                    renderTable();
+                }
+                renderMailErrorPanel({ message: error.message, code: 'network_error', details: error.message });
+                setFeedback(`读取邮件失败：${error.message}`, 'error');
+                console.error(error);
+            }
+        }
+
+        const dropZone = document.getElementById('dropZone');
+
+        ['dragenter', 'dragover'].forEach((eventName) => {
+            dropZone.addEventListener(eventName, (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                dropZone.classList.add('over');
+            });
+        });
+
+        ['dragleave', 'dragend'].forEach((eventName) => {
+            dropZone.addEventListener(eventName, () => {
+                dropZone.classList.remove('over');
+            });
+        });
+
+        dropZone.addEventListener('drop', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            dropZone.classList.remove('over');
+
+            const file = event.dataTransfer?.files?.[0];
+            handleFile(file);
+        });
+
+        dropZone.addEventListener('click', () => {
+            document.getElementById('fileInput').click();
+        });
+
+        ['dragover', 'drop'].forEach((eventName) => {
+            window.addEventListener(eventName, (event) => {
+                event.preventDefault();
+            });
+        });
+
+        document.getElementById('mailModal').addEventListener('click', (event) => {
+            if (event.target.id === 'mailModal') {
+                closeMailViewer();
+            }
+        });
+
+        renderTable();
+        renderImportSummary();
+
+        if (window.location.protocol === 'file:') {
+            setFeedback('当前页面是直接打开的，本页已自动启用本地离线识别；如果要读取邮箱，请双击 `start_hotmail.bat` 自动启动。', 'warning');
+        }
+    </script>
+</body>
+</html>
